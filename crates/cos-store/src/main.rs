@@ -94,27 +94,51 @@ impl StoreAdmin for StoreServer {
         }
         let pending = self.pending_blk;
         if pending == CAP_NONE {
-            let _ = drop_cap(io_mem);
             return Err(IpcError::NotFound);
         }
         self.pending_blk = CAP_NONE;
         let mut blk = BlockDeviceClient::from_cap(pending);
-        let total = blk.capacity_sectors()?;
+        let total = match blk.capacity_sectors() {
+            Ok(n) => n,
+            Err(e) => {
+                let _ = drop_cap(pending);
+                return Err(e);
+            }
+        };
         if total <= 1 {
-            let _ = drop_cap(io_mem);
             let _ = drop_cap(pending);
             return Err(IpcError::InvalidArg);
         }
-        let sector_buf = MemoryFacetClient::from_cap(io_mem).alloc_buffer(SECTOR_SIZE as u64)?;
-        let _ = drop_cap(io_mem);
-        let (vaddr, _) = buffer_map(sector_buf, true)?;
+        let sector_buf = match MemoryFacetClient::from_cap(io_mem).alloc_buffer(SECTOR_SIZE as u64) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = drop_cap(pending);
+                return Err(e);
+            }
+        };
+        let (vaddr, _) = match buffer_map(sector_buf, true) {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = drop_cap(sector_buf);
+                let _ = drop_cap(pending);
+                return Err(e);
+            }
+        };
         let mut io = VirtioIo {
             blk,
             capacity: total - 1, // Reserve final sector for standalone test marker.
             sector_buf,
             sector_vaddr: vaddr,
         };
-        let store = CrashSafeStore::open(&mut io)?;
+        let store = match CrashSafeStore::open(&mut io) {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = buffer_unmap(vaddr);
+                let _ = drop_cap(sector_buf);
+                let _ = drop_cap(pending);
+                return Err(e);
+            }
+        };
         self.io = Some(io);
         self.store = Some(store);
         Ok(())
@@ -127,20 +151,12 @@ impl ObjectStore for StoreServer {
             return Err(IpcError::InvalidArg);
         }
         let (Some(io), Some(store)) = (self.io.as_mut(), self.store.as_mut()) else {
-            let _ = drop_cap(buf_cap);
             return Err(IpcError::NotFound);
         };
-        let (vaddr, size) = match buffer_map(buf_cap, false) {
-            Ok(pair) => pair,
-            Err(e) => {
-                let _ = drop_cap(buf_cap);
-                return Err(e);
-            }
-        };
+        let (vaddr, size) = buffer_map(buf_cap, false)?;
         let data = unsafe { core::slice::from_raw_parts(vaddr as *const u8, size) };
         let res = store.put(io, data, tag);
         let _ = buffer_unmap(vaddr);
-        let _ = drop_cap(buf_cap);
         res
     }
 
@@ -149,22 +165,13 @@ impl ObjectStore for StoreServer {
             return Err(IpcError::InvalidArg);
         }
         let (Some(io), Some(store)) = (self.io.as_mut(), self.store.as_ref()) else {
-            let _ = drop_cap(dest_mem);
             return Err(IpcError::NotFound);
         };
         let Some(sb) = store.latest() else {
-            let _ = drop_cap(dest_mem);
             return Err(IpcError::NotFound);
         };
         let len = sb.payload_len as usize;
-        let out_buf = match MemoryFacetClient::from_cap(dest_mem).alloc_buffer(len as u64) {
-            Ok(b) => b,
-            Err(e) => {
-                let _ = drop_cap(dest_mem);
-                return Err(e);
-            }
-        };
-        let _ = drop_cap(dest_mem);
+        let out_buf = MemoryFacetClient::from_cap(dest_mem).alloc_buffer(len as u64)?;
         let (vaddr, _) = match buffer_map(out_buf, true) {
             Ok(p) => p,
             Err(e) => {
@@ -236,6 +243,9 @@ fn run() {
             Err(IpcError::InterfaceMismatch)
         };
 
+        if req.recv_cap != CAP_NONE && server.pending_blk != req.recv_cap {
+            let _ = drop_cap(req.recv_cap);
+        }
         let (send_len, sent) = match &res {
             Ok((n, c)) => (*n, *c),
             Err(_) => (0, CAP_NONE),
