@@ -21,3 +21,15 @@ pub trait ObjectStore {
     fn delete(&mut self) -> Result<u64, IpcError>;
     fn reclaim(&mut self) -> Result<(), IpcError>;
 }
+
+impl cos_std::TypedClient for StoreAdminClient {
+    const SCHEMA_HASH: SchemaHash = STORE_ADMIN_SCHEMA_HASH;
+
+    fn from_raw_cap(cap: CapHandle) -> Self {
+        Self::from_cap(cap)
+    }
+
+    fn raw_cap(&self) -> CapHandle {
+        self.cap()
+    }
+}
