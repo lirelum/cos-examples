@@ -97,6 +97,7 @@ fn require_revoked(callers: [CapHandle; 2]) -> Result<(), IpcError> {
 /// - mode 3: holds 16 KiB allocated & mapped buffer while stalling forever
 pub fn exercise_recovery(
     root_spawn: &mut SpawnFacetClient,
+    restore: CapHandle,
     code: CapHandle,
     log_sink: &mut ByteSinkClient,
 ) -> Result<(), IpcError> {
@@ -226,7 +227,7 @@ pub fn exercise_recovery(
         let r_bank_cap = root_spawn.sub_bank(2 * 1024 * 1024, 128)?;
         let mut r_bank = SpaceBankControlClient::from_cap(r_bank_cap);
         let r_spawn_cap = r_bank.spawn_facet()?;
-        let r_ctrl_cap = SpawnFacetClient::from_cap(r_spawn_cap).restore_checkpoint(good_ckpt)?;
+        let r_ctrl_cap = restore_checkpoint(restore, r_spawn_cap, good_ckpt)?;
         let r_owner_cap = ObjectControlClient::from_cap(r_ctrl_cap).owner_facet()?;
         let mut r_owner = OwnerFacetClient::from_cap(r_owner_cap);
         let r_a_cap = r_owner.mint_facet(JOBS_SCHEMA_HASH, 0)?;

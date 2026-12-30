@@ -32,7 +32,7 @@ impl Draft {
     }
 }
 
-pub fn exercise(root: &mut SpawnFacetClient, code: CapHandle) -> Result<(), IpcError> {
+pub fn exercise(root: &mut SpawnFacetClient, restore: CapHandle, code: CapHandle) -> Result<(), IpcError> {
     let mut source = bank(root)?;
     let mut left = bank(root)?;
     let mut right = bank(root)?;
@@ -48,9 +48,9 @@ pub fn exercise(root: &mut SpawnFacetClient, code: CapHandle) -> Result<(), IpcE
 
     let snapshot = ObjectControlClient::from_cap(ctrl).checkpoint(source.memory_facet()?)?;
     original.editor.append(b"home")?;
-    let mut a = Draft::open(spawn_in(&mut left)?.restore_checkpoint(snapshot)?)?;
+    let mut a = Draft::open(restore_checkpoint(restore, spawn_in(&mut left)?.cap(), snapshot)?)?;
     a.editor.append(b"east")?;
-    let mut b = Draft::open(spawn_in(&mut right)?.restore_checkpoint(snapshot)?)?;
+    let mut b = Draft::open(restore_checkpoint(restore, spawn_in(&mut right)?.cap(), snapshot)?)?;
     b.editor.append(b"west")?;
     original.verify(b"Go home")?;
     source.destroy_all()?;
