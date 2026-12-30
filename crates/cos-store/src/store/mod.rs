@@ -30,7 +30,8 @@ pub mod adapter;
 #[cfg(test)]
 mod tests;
 
-use cos_abi::{IpcError, SECTOR_SIZE};
+use cos_abi::IpcError;
+use cos_sdk::SECTOR_SIZE;
 
 pub use adapter::{CrashSafeRecordAdapter, RECORD_ENVELOPE_TAG};
 

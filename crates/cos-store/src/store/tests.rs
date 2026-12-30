@@ -3,7 +3,8 @@ extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use cos_abi::{IpcError, SECTOR_SIZE};
+use cos_abi::IpcError;
+use cos_sdk::SECTOR_SIZE;
 use cos_std::persist::contract::{assert_cross_store_copy, assert_record_contract};
 use cos_std::persist::{
     KIND_DOCUMENT, MemoryRecord, PersistError, RecordEnvelope, load_envelope, replace_envelope,

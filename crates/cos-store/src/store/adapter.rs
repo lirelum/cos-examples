@@ -1,6 +1,7 @@
 //! Backend adapter exposing [`CrashSafeStore`] through `cos_std::persist`.
 
-use cos_abi::{IpcError, SECTOR_SIZE};
+use cos_abi::IpcError;
+use cos_sdk::SECTOR_SIZE;
 use cos_std::persist::{Load, PersistError, Replace, Revision};
 
 use super::{BlockStoreIo, CrashSafeStore};
