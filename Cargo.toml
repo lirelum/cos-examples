@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/case-support",
+    "crates/cos-store",
+    "crates/draft",
+    "crates/fair-worker",
+    "crates/mem-stream",
+    "crates/passive-formats",
+    "crates/redactor",
+    "crates/upper",
+]

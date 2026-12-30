@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-cos-std = { path = "../cos-std" }
+cos-std = { path = "../../../cos-sdk/crates/cos-std" }

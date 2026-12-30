@@ -9,6 +9,6 @@ test = false
 bench = false
 
 [dependencies]
-cos-sdk = { path = "../cos-sdk" }
-cos-abi = { path = "../cos-abi" }
+cos-sdk = { path = "../../../cos-sdk/crates/cos-sdk" }
+cos-abi = { path = "../../../cos-sdk/crates/cos-abi" }
 case-support = { path = "../case-support" }
