@@ -80,6 +80,17 @@ pub fn exercise(root: &mut SpawnFacetClient, code: CapHandle) -> Result<(), IpcE
     host.destroy_all()
 }
 
+fn require_revoked(callers: [CapHandle; 2]) -> Result<(), IpcError> {
+    let revoked = StepResult {
+        state: StepState::Error,
+        value: IpcError::Revoked as u32,
+    };
+    for caller in callers {
+        require(StepCallerClient::from_cap(caller).poll_result()? == revoked)?;
+    }
+    Ok(())
+}
+
 /// P1.6 recovery experiment covering:
 /// - mode 1: VM fault (null dereference -> kernel fault IPC)
 /// - mode 2: infinite spin loop (deadline detection)
@@ -106,15 +117,19 @@ pub fn exercise_recovery(
     let mut healthy_a = JobsClient::from_cap(healthy_a_cap);
     let mut healthy_op = OperatorClient::from_cap(healthy_op_cap);
 
-    // Persistent synchronous caller object that invokes the misbehaving worker.
-    let caller_bank_cap = root_spawn.sub_bank(2 * 1024 * 1024, 128)?;
+    // Persistent synchronous callers of the misbehaving worker. It serves the
+    // first one while the second is still queued.
+    let caller_bank_cap = root_spawn.sub_bank(4 * 1024 * 1024, 256)?;
     let mut caller_bank = SpaceBankControlClient::from_cap(caller_bank_cap);
     let caller_spawn_cap = caller_bank.spawn_facet()?;
-    let caller_ctrl_cap = SpawnFacetClient::from_cap(caller_spawn_cap).spawn(code)?;
-    let mut caller_ctrl = ObjectControlClient::from_cap(caller_ctrl_cap);
-    let caller_owner_cap = caller_ctrl.owner_facet()?;
-    let caller_cap = OwnerFacetClient::from_cap(caller_owner_cap).mint_facet(STEP_CALLER_SCHEMA_HASH, 0)?;
-    let mut caller = StepCallerClient::from_cap(caller_cap);
+    let mut callers = [CAP_NONE; 2];
+    for caller in &mut callers {
+        let ctrl = SpawnFacetClient::from_cap(caller_spawn_cap).spawn(code)?;
+        let owner = ObjectControlClient::from_cap(ctrl).owner_facet()?;
+        *caller = OwnerFacetClient::from_cap(owner).mint_facet(STEP_CALLER_SCHEMA_HASH, 0)?;
+        let _ = drop_cap(owner);
+        let _ = drop_cap(ctrl);
+    }
 
     for mode in [FaultMode::VmFault, FaultMode::Spin, FaultMode::HoldAndStall] {
         // 1. Spawn worker and submit jobs for both clients, then snapshot known-good state.
@@ -138,7 +153,7 @@ pub fn exercise_recovery(
         let good_ckpt = w_ctrl.checkpoint(snap_mem_cap)?;
         let pre_fault_bytes = w_bank.used_bytes()?;
 
-        // 2. Arm the fault and launch synchronous caller.
+        // 2. Arm the fault and launch the synchronous callers.
         if mode == FaultMode::HoldAndStall {
             FaultInjectClient::from_cap(w_fault_cap).arm_fault(mode, w_mem_cap)?;
         } else {
@@ -146,7 +161,9 @@ pub fn exercise_recovery(
         }
 
         let t0 = read_counter_us();
-        caller.trigger_step(w_op_cap)?;
+        for caller in callers {
+            StepCallerClient::from_cap(caller).trigger_step(w_op_cap)?;
+        }
 
         // 3. Detect fault / stall while proving unrelated healthy client keeps progressing.
         let mut healthy_progress = 0u32;
@@ -182,6 +199,11 @@ pub fn exercise_recovery(
         }
         let t_detect = read_counter_us();
 
+        // A fault alone frees both callers, before the worker is reclaimed.
+        if mode == FaultMode::VmFault {
+            require_revoked(callers)?;
+        }
+
         // 4. Revoke & reclaim worker bank (including any held 16 KiB buffer).
         let _ = drop_cap(w_fault_cap);
         let _ = drop_cap(w_op_cap);
@@ -196,14 +218,8 @@ pub fn exercise_recovery(
         let _ = drop_cap(w_bank_cap);
         let t_reclaim = read_counter_us();
 
-        // 5. Recover synchronous caller via cancel_call and verify it observes Revoked.
-        caller_ctrl.cancel_call()?;
-        let res = caller.poll_result()?;
-        let expected_revoked = StepResult {
-            state: StepState::Error,
-            value: IpcError::Revoked as u32,
-        };
-        require(res == expected_revoked)?;
+        // 5. Both callers are free again without help, and observed Revoked.
+        require_revoked(callers)?;
         let t_caller = read_counter_us();
 
         // 6. Restart worker from known-good checkpoint and finish both lanes.
@@ -247,9 +263,9 @@ pub fn exercise_recovery(
         let _ = drop_cap(good_ckpt);
     }
 
-    let _ = drop_cap(caller_cap);
-    let _ = drop_cap(caller_owner_cap);
-    let _ = drop_cap(caller_ctrl_cap);
+    for caller in callers {
+        let _ = drop_cap(caller);
+    }
     let _ = drop_cap(caller_spawn_cap);
     caller_bank.destroy_all()?;
     let _ = drop_cap(caller_bank_cap);

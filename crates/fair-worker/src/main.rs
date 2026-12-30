@@ -90,6 +90,11 @@ impl Operator for Worker {
     fn step(&mut self) -> Result<u32, IpcError> {
         match self.fault_mode {
             Some(FaultMode::VmFault) => {
+                // Give the second caller time to queue.
+                let start = read_counter_us();
+                while read_counter_us().saturating_sub(start) < 20_000 {
+                    core::hint::spin_loop();
+                }
                 // Real AArch64 VM fault (data abort on null address).
                 unsafe {
                     let _ = core::ptr::read_volatile(core::ptr::null::<u64>());
@@ -114,7 +119,9 @@ impl Operator for Worker {
                     }
                 }
                 let mut dummy = [0u8; 8];
-                let _ = recv_raw(self_info().self_endpoint, &mut dummy);
+                loop {
+                    let _ = recv_raw(self_info().self_endpoint, &mut dummy);
+                }
             }
             None => {}
         }
