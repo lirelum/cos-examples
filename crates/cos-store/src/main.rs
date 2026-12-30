@@ -7,11 +7,13 @@
 //! `cos-store` owns sectors `0 .. capacity - 1` cleanly.
 
 use cos_sdk::*;
-use cos_store::store::{BlockStoreIo, CrashSafeStore};
+use cos_store::store::{BlockStoreIo, CrashSafeStore, RECORD_ENVELOPE_TAG};
 use cos_store::*;
 
 const BADGE_ADMIN: Badge = 2;
 const BADGE_STORE: Badge = 3;
+const BADGE_RECORD_LOAD: Badge = 4;
+const BADGE_RECORD_REPLACE: Badge = 5;
 
 struct VirtioIo {
     blk: BlockDeviceClient,
@@ -58,19 +60,25 @@ impl OwnerFacet for StoreServer {
             mint_facet(ep, BADGE_ADMIN, true)
         } else if schema == OBJECT_STORE_SCHEMA_HASH {
             mint_facet(ep, BADGE_STORE, true)
+        } else if schema == RECORD_LOAD_SCHEMA_HASH {
+            mint_facet(ep, BADGE_RECORD_LOAD, true)
+        } else if schema == RECORD_REPLACE_SCHEMA_HASH {
+            mint_facet(ep, BADGE_RECORD_REPLACE, true)
         } else {
             Err(IpcError::InterfaceMismatch)
         }
     }
 
     fn interface_count(&mut self) -> Result<u32, IpcError> {
-        Ok(2)
+        Ok(4)
     }
 
     fn interface_at(&mut self, index: u32) -> Result<SchemaHash, IpcError> {
         match index {
             0 => Ok(STORE_ADMIN_SCHEMA_HASH),
             1 => Ok(OBJECT_STORE_SCHEMA_HASH),
+            2 => Ok(RECORD_LOAD_SCHEMA_HASH),
+            3 => Ok(RECORD_REPLACE_SCHEMA_HASH),
             _ => Err(IpcError::InvalidArg),
         }
     }
@@ -216,6 +224,18 @@ impl ObjectStore for StoreServer {
     }
 }
 
+impl RecordLoad for StoreServer {
+    fn load(&mut self, dest_mem: CapHandle) -> Result<CapHandle, IpcError> {
+        ObjectStore::load(self, dest_mem)
+    }
+}
+
+impl RecordReplace for StoreServer {
+    fn replace(&mut self, buf_cap: CapHandle) -> Result<u64, IpcError> {
+        ObjectStore::save(self, RECORD_ENVELOPE_TAG, buf_cap)
+    }
+}
+
 fn run() {
     let ep = self_info().self_endpoint;
     let mut server = StoreServer {
@@ -239,6 +259,10 @@ fn run() {
             dispatch_store_admin(&mut server, req.method_id, payload, req.recv_cap, &mut output)
         } else if badge == BADGE_STORE && schema == OBJECT_STORE_SCHEMA_HASH {
             dispatch_object_store(&mut server, req.method_id, payload, req.recv_cap, &mut output)
+        } else if badge == BADGE_RECORD_LOAD && schema == RECORD_LOAD_SCHEMA_HASH {
+            dispatch_record_load(&mut server, req.method_id, payload, req.recv_cap, &mut output)
+        } else if badge == BADGE_RECORD_REPLACE && schema == RECORD_REPLACE_SCHEMA_HASH {
+            dispatch_record_replace(&mut server, req.method_id, payload, req.recv_cap, &mut output)
         } else {
             Err(IpcError::InterfaceMismatch)
         };
