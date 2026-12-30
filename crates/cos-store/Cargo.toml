@@ -1,0 +1,14 @@
+[package]
+name = "cos-store"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "cos-store"
+test = false
+bench = false
+
+[dependencies]
+cos-abi = { path = "../cos-abi" }
+cos-sdk = { path = "../cos-sdk" }
+case-support = { path = "../case-support" }
