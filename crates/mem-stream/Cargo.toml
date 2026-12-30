@@ -1,0 +1,9 @@
+[package]
+name = "mem-stream"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cos-abi = { path = "../cos-abi" }
+cos-sdk = { path = "../cos-sdk" }
+cos-std = { path = "../cos-std" }
