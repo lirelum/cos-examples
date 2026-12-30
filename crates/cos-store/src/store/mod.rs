@@ -44,13 +44,10 @@ pub const SB_STATE_EMPTY: u32 = 2;
 pub const HEADER_SECTORS: u64 = 2;
 pub const SB_ENCODED_LEN: usize = 64;
 
+const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+
 pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
+    fnv1a_update(FNV1A_OFFSET_BASIS, bytes)
 }
 
 pub fn fnv1a_update(mut h: u64, bytes: &[u8]) -> u64 {
@@ -175,7 +172,7 @@ impl CrashSafeStore {
     }
 
     fn verify_payload<IO: BlockStoreIo>(io: &mut IO, sb: &Superblock) -> Result<bool, IpcError> {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut h = FNV1A_OFFSET_BASIS;
         let mut rem = sb.payload_len as usize;
         let mut sector_idx = sb.data_sector;
         let mut buf = [0u8; SECTOR_SIZE];
@@ -216,32 +213,24 @@ impl CrashSafeStore {
             Superblock::decode(&s0, region_sectors),
             Superblock::decode(&s1, region_sectors),
         ];
-        // Sort descending by generation.
+        // Try the newest generation first. The loop skips invalid headers.
         if let (Some(a), Some(b)) = (candidates[0], candidates[1])
             && b.generation > a.generation
         {
             candidates.swap(0, 1);
-        } else if candidates[0].is_none() && candidates[1].is_some() {
-            candidates.swap(0, 1);
         }
 
         for cand in candidates.into_iter().flatten() {
-            if cand.state == SB_STATE_EMPTY {
-                return Ok(Self {
-                    region_sectors,
-                    current_gen: cand.generation,
-                    active: None,
-                    last_slot: cand.active_slot,
-                });
+            let live = cand.state == SB_STATE_LIVE;
+            if live && !Self::verify_payload(io, &cand)? {
+                continue;
             }
-            if Self::verify_payload(io, &cand)? {
-                return Ok(Self {
-                    region_sectors,
-                    current_gen: cand.generation,
-                    active: Some(cand),
-                    last_slot: cand.active_slot,
-                });
-            }
+            return Ok(Self {
+                region_sectors,
+                current_gen: cand.generation,
+                active: live.then_some(cand),
+                last_slot: cand.active_slot,
+            });
         }
 
         // Non-blank disk with zero valid superblocks/payloads.
@@ -267,15 +256,10 @@ impl CrashSafeStore {
         let next_slot = 1 - self.last_slot;
         let base_sector = self.region_base(next_slot);
         let mut buf = [0u8; SECTOR_SIZE];
-        let mut offset = 0usize;
-        let mut sector_idx = base_sector;
-        while offset < payload.len() {
+        for (index, chunk) in payload.chunks(SECTOR_SIZE).enumerate() {
             buf.fill(0);
-            let take = (payload.len() - offset).min(SECTOR_SIZE);
-            buf[..take].copy_from_slice(&payload[offset..offset + take]);
-            io.write_sector(sector_idx, &buf)?;
-            offset += take;
-            sector_idx += 1;
+            buf[..chunk.len()].copy_from_slice(chunk);
+            io.write_sector(base_sector + index as u64, &buf)?;
         }
 
         let next_gen = self.current_gen + 1;
@@ -309,14 +293,9 @@ impl CrashSafeStore {
             return Err(IpcError::BufferTooSmall);
         }
         let mut buf = [0u8; SECTOR_SIZE];
-        let mut offset = 0usize;
-        let mut sector_idx = sb.data_sector;
-        while offset < len {
-            io.read_sector(sector_idx, &mut buf)?;
-            let take = (len - offset).min(SECTOR_SIZE);
-            out[offset..offset + take].copy_from_slice(&buf[..take]);
-            offset += take;
-            sector_idx += 1;
+        for (index, chunk) in out[..len].chunks_mut(SECTOR_SIZE).enumerate() {
+            io.read_sector(sb.data_sector + index as u64, &mut buf)?;
+            chunk.copy_from_slice(&buf[..chunk.len()]);
         }
         if fnv1a_64(&out[..len]) != sb.payload_fnv1a {
             return Err(IpcError::InvalidArg);
@@ -345,18 +324,17 @@ impl CrashSafeStore {
         self.active = None;
 
         // Reclaim old data region; interrupting here never loses the Empty commit.
-        let zero = [0u8; SECTOR_SIZE];
-        let base = self.region_base(old_slot);
-        for i in 0..self.region_sectors {
-            io.write_sector(base + i, &zero)?;
-        }
+        self.zero_region(io, old_slot)?;
         Ok(next_gen)
     }
 
     /// Zeroes the inactive data region without touching the active generation.
     pub fn reclaim_inactive<IO: BlockStoreIo>(&mut self, io: &mut IO) -> Result<(), IpcError> {
-        let inactive_slot = 1 - self.last_slot;
-        let base = self.region_base(inactive_slot);
+        self.zero_region(io, 1 - self.last_slot)
+    }
+
+    fn zero_region<IO: BlockStoreIo>(&self, io: &mut IO, slot: u64) -> Result<(), IpcError> {
+        let base = self.region_base(slot);
         let zero = [0u8; SECTOR_SIZE];
         for i in 0..self.region_sectors {
             io.write_sector(base + i, &zero)?;

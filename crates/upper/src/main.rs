@@ -55,20 +55,13 @@ fn write_prefixed(
     prefix: &[u8],
     at_line_start: &mut bool,
 ) -> io::Result<()> {
-    let mut rest = chunk;
-    while !rest.is_empty() {
+    for part in chunk.split_inclusive(|&byte| byte == b'\n') {
         if *at_line_start {
             out.write_all(prefix)?;
             *at_line_start = false;
         }
-        if let Some(nl) = rest.iter().position(|&b| b == b'\n') {
-            out.write_all(&rest[..=nl])?;
-            rest = &rest[nl + 1..];
-            *at_line_start = true;
-        } else {
-            out.write_all(rest)?;
-            break;
-        }
+        out.write_all(part)?;
+        *at_line_start = part.ends_with(b"\n");
     }
     Ok(())
 }

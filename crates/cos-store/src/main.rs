@@ -1,12 +1,11 @@
 #![no_std]
 #![no_main]
 
-//! Isolated userspace crash-safe storage service over `virtio-blk` (zero seL4 deps).
-//!
-//! Reserves the final disk sector for test-mode headers (`capacity - 1`) so
-//! `cos-store` owns sectors `0 .. capacity - 1` cleanly.
+//! Userspace storage service over `virtio-blk`.
+//! The final sector holds the test harness's boot marker.
 
 use cos_sdk::*;
+use cos_std::Cap;
 use cos_store::store::{BlockStoreIo, CrashSafeStore, RECORD_ENVELOPE_TAG};
 use cos_store::*;
 
@@ -175,37 +174,21 @@ impl ObjectStore for StoreServer {
         let (Some(io), Some(store)) = (self.io.as_mut(), self.store.as_ref()) else {
             return Err(IpcError::NotFound);
         };
-        let Some(sb) = store.latest() else {
-            return Err(IpcError::NotFound);
-        };
+        let sb = store.latest().ok_or(IpcError::NotFound)?;
         let len = sb.payload_len as usize;
-        let out_buf = MemoryFacetClient::from_cap(dest_mem).alloc_buffer(len as u64)?;
-        let (vaddr, _) = match buffer_map(out_buf, true) {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = drop_cap(out_buf);
-                return Err(e);
-            }
-        };
+        let mut mem = MemoryFacetClient::from_cap(dest_mem);
+        let out_buf = Cap::<BufferClient>::from_raw(mem.alloc_buffer(len as u64)?)?;
+        let (vaddr, _) = buffer_map(out_buf.raw(), true)?;
         let out_slice = unsafe { core::slice::from_raw_parts_mut(vaddr as *mut u8, len) };
         let res = store.read_latest(io, out_slice);
         let _ = buffer_unmap(vaddr);
-        match res {
-            Ok(_) => Ok(out_buf),
-            Err(e) => {
-                let _ = drop_cap(out_buf);
-                Err(e)
-            }
-        }
+        res?;
+        Ok(out_buf.into_raw())
     }
 
     fn latest_meta(&mut self) -> Result<u128, IpcError> {
-        let Some(store) = self.store.as_ref() else {
-            return Err(IpcError::NotFound);
-        };
-        let Some(sb) = store.latest() else {
-            return Err(IpcError::NotFound);
-        };
+        let store = self.store.as_ref().ok_or(IpcError::NotFound)?;
+        let sb = store.latest().ok_or(IpcError::NotFound)?;
         Ok(pack_vaddr_size(sb.generation, sb.metadata_tag))
     }
 
@@ -270,10 +253,7 @@ fn run() {
         if req.recv_cap != CAP_NONE && server.pending_blk != req.recv_cap {
             let _ = drop_cap(req.recv_cap);
         }
-        let (send_len, sent) = match &res {
-            Ok((n, c)) => (*n, *c),
-            Err(_) => (0, CAP_NONE),
-        };
+        let (send_len, sent) = res.unwrap_or((0, CAP_NONE));
         req = reply_recv_raw(ep, res, &output[..send_len], &mut input);
         if sent != CAP_NONE {
             let _ = drop_cap(sent);
