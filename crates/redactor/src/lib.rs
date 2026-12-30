@@ -10,6 +10,9 @@ pub trait Redact {
 }
 
 fn verify(output: CapHandle, expected: &[u8]) -> Result<(), IpcError> {
+    let mut buf = BufferClient::from_cap(output);
+    require(buf.is_sealed() == Ok(1))?;
+    require(buf.seal() == Err(IpcError::PermissionDenied))?;
     require(buffer_map(output, true) == Err(IpcError::PermissionDenied))?;
     let (addr, size) = buffer_map(output, false)?;
     // The extension has completed its synchronous call and dropped the writer.

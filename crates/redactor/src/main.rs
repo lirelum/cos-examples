@@ -31,7 +31,9 @@ fn fill(writer: CapHandle, text: &[u8]) -> Result<CapHandle, IpcError> {
         unsafe { (addr as *mut u8).add(i).write_volatile(masked) };
     }
     buffer_unmap(addr)?;
-    BufferClient::from_cap(writer).ro_facet()
+    let mut buf = BufferClient::from_cap(writer);
+    buf.seal()?;
+    buf.ro_facet()
 }
 
 fn run() {
