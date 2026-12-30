@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use case_support::{Interface, serve};
+use case_support::serve;
 use cos_sdk::*;
 use redactor::*;
 
@@ -37,16 +37,17 @@ fn fill(writer: CapHandle, text: &[u8]) -> Result<CapHandle, IpcError> {
 }
 
 fn run() {
-    serve(
-        &[Interface {
-            schema: REDACT_SCHEMA_HASH,
-            roles: 1,
-            grant: true,
-        }],
-        |_, req, input, output| {
-            dispatch_redact(&mut Plugin, req.method_id, input, req.recv_cap, output)
-        },
-    );
+    serve(REDACTOR_INTERFACES, |_, req, input, output| {
+        dispatch_redactor(
+            &mut Plugin,
+            req.badge,
+            req.schema_hash(),
+            req.method_id,
+            input,
+            req.recv_cap,
+            output,
+        )
+    });
 }
 
 cos_sdk::entry!(run);

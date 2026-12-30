@@ -3,19 +3,21 @@
 
 //! Isolated passive PNG `Image` handler (zero `unsafe`).
 
-use cos_sdk::{CapHandle, IMAGE_SCHEMA_HASH, Image, IpcError, dispatch_image};
-use cos_std::passive::{FORMAT_PNG, with_sealed_input};
+use cos_sdk::{
+    CapHandle, Dimensions, IMAGE_SCHEMA_HASH, Image, ImageFormat, IpcError, dispatch_image,
+};
+use cos_std::passive::with_sealed_input;
 use passive_formats::png;
 
 struct PngHandler;
 
 impl Image for PngHandler {
-    fn dimensions(&mut self, data: CapHandle) -> Result<u64, IpcError> {
-        with_sealed_input(data, |bytes| Ok(png::parse_dimensions(bytes)?.pack()))
+    fn dimensions(&mut self, data: CapHandle) -> Result<Dimensions, IpcError> {
+        with_sealed_input(data, png::parse_dimensions)
     }
 
-    fn format_id(&mut self, _data: CapHandle) -> Result<u32, IpcError> {
-        Ok(FORMAT_PNG)
+    fn format_id(&mut self, _data: CapHandle) -> Result<ImageFormat, IpcError> {
+        Ok(ImageFormat::Png)
     }
 }
 

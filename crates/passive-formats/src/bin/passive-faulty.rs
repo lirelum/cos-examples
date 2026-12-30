@@ -4,17 +4,19 @@
 //! Intentionally faulting passive `Image` handler used to test fault isolation
 //! and temporary-resource reclamation.
 
-use cos_sdk::{CapHandle, IMAGE_SCHEMA_HASH, Image, IpcError, dispatch_image};
+use cos_sdk::{
+    CapHandle, Dimensions, IMAGE_SCHEMA_HASH, Image, ImageFormat, IpcError, dispatch_image,
+};
 
 struct FaultyHandler;
 
 impl Image for FaultyHandler {
-    fn dimensions(&mut self, _data: CapHandle) -> Result<u64, IpcError> {
+    fn dimensions(&mut self, _data: CapHandle) -> Result<Dimensions, IpcError> {
         panic!("simulated passive format fault");
     }
 
-    fn format_id(&mut self, _data: CapHandle) -> Result<u32, IpcError> {
-        Ok(0)
+    fn format_id(&mut self, _data: CapHandle) -> Result<ImageFormat, IpcError> {
+        Ok(ImageFormat::Bmp)
     }
 }
 

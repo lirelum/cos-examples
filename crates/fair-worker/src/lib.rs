@@ -5,37 +5,15 @@
 //! Also exposes `FaultInject` and `StepCaller` for P1.6 stalled/faulting
 //! worker recovery experiments.
 
+mod generated;
+
 use case_support::{bank, owner, require, spawn_in};
 use cos_sdk::*;
 
+pub use generated::*;
+
 pub const RECOVERY_DEADLINE_US: u64 = 50_000;
 pub const RECOVERY_BOUND_US: u64 = 2_000_000;
-
-#[cos_interface]
-pub trait Jobs {
-    fn submit(&mut self, bytes: &[u8]) -> Result<(), IpcError>;
-    fn collect(&mut self) -> Result<u32, IpcError>;
-}
-
-#[cos_interface]
-pub trait Operator {
-    /// Return the lane served, or NotFound if no work is runnable.
-    fn step(&mut self) -> Result<u32, IpcError>;
-}
-
-#[cos_interface]
-pub trait FaultInject {
-    /// mode: 1 = null-deref fault, 2 = infinite spin, 3 = hold 16KiB buffer & stall
-    fn arm_fault(&mut self, mode: u32, mem_facet: CapHandle) -> Result<(), IpcError>;
-}
-
-#[cos_interface]
-pub trait StepCaller {
-    /// Replies immediately, then synchronously calls `Operator::step()` on `worker_op`.
-    fn trigger_step(&mut self, worker_op: CapHandle) -> Result<(), IpcError>;
-    /// Returns: 0 = pending, (1 << 32) | lane = Ok(lane), (2 << 32) | err = Err(err).
-    fn poll_result(&mut self) -> Result<u64, IpcError>;
-}
 
 fn write_u64_dec(sink: &mut ByteSinkClient, mut v: u64) {
     let mut buf = [0u8; 20];
@@ -138,7 +116,7 @@ pub fn exercise_recovery(
     let caller_cap = OwnerFacetClient::from_cap(caller_owner_cap).mint_facet(STEP_CALLER_SCHEMA_HASH, 0)?;
     let mut caller = StepCallerClient::from_cap(caller_cap);
 
-    for mode in [1u32, 2u32, 3u32] {
+    for mode in [FaultMode::VmFault, FaultMode::Spin, FaultMode::HoldAndStall] {
         // 1. Spawn worker and submit jobs for both clients, then snapshot known-good state.
         let w_bank_cap = root_spawn.sub_bank(2 * 1024 * 1024, 128)?;
         let mut w_bank = SpaceBankControlClient::from_cap(w_bank_cap);
@@ -161,7 +139,7 @@ pub fn exercise_recovery(
         let pre_fault_bytes = w_bank.used_bytes()?;
 
         // 2. Arm the fault and launch synchronous caller.
-        if mode == 3 {
+        if mode == FaultMode::HoldAndStall {
             FaultInjectClient::from_cap(w_fault_cap).arm_fault(mode, w_mem_cap)?;
         } else {
             FaultInjectClient::from_cap(w_fault_cap).arm_fault(mode, CAP_NONE)?;
@@ -173,14 +151,15 @@ pub fn exercise_recovery(
         // 3. Detect fault / stall while proving unrelated healthy client keeps progressing.
         let mut healthy_progress = 0u32;
         let mut saw_held_resources = false;
+        let mode_id = mode as u32;
         loop {
-            healthy_a.submit(&[mode as u8, 5])?;
+            healthy_a.submit(&[mode_id as u8, 5])?;
             let _ = healthy_op.step()?;
-            if healthy_a.collect()? == (mode as u32) + 5 {
+            if healthy_a.collect()? == mode_id + 5 {
                 healthy_progress += 1;
             }
 
-            if mode == 1 {
+            if mode == FaultMode::VmFault {
                 if w_ctrl.status()? == OBJECT_STATUS_FAULTED {
                     break;
                 }
@@ -188,7 +167,8 @@ pub fn exercise_recovery(
                     return Err(IpcError::Internal);
                 }
             } else {
-                if mode == 3 && w_bank.used_bytes()? >= pre_fault_bytes + 16384 {
+                if mode == FaultMode::HoldAndStall && w_bank.used_bytes()? >= pre_fault_bytes + 16384
+                {
                     saw_held_resources = true;
                 }
                 if read_counter_us().saturating_sub(t0) >= RECOVERY_DEADLINE_US {
@@ -197,7 +177,7 @@ pub fn exercise_recovery(
             }
         }
         require(healthy_progress >= 1)?;
-        if mode == 3 {
+        if mode == FaultMode::HoldAndStall {
             require(saw_held_resources)?;
         }
         let t_detect = read_counter_us();
@@ -219,7 +199,10 @@ pub fn exercise_recovery(
         // 5. Recover synchronous caller via cancel_call and verify it observes Revoked.
         caller_ctrl.cancel_call()?;
         let res = caller.poll_result()?;
-        let expected_revoked = (2u64 << 32) | (IpcError::Revoked as u64);
+        let expected_revoked = StepResult {
+            state: StepState::Error,
+            value: IpcError::Revoked as u32,
+        };
         require(res == expected_revoked)?;
         let t_caller = read_counter_us();
 
@@ -245,7 +228,7 @@ pub fn exercise_recovery(
         require(total_us < RECOVERY_BOUND_US)?;
         log_metrics(
             log_sink,
-            mode,
+            mode_id,
             t_detect.saturating_sub(t0),
             t_reclaim.saturating_sub(t_detect),
             t_caller.saturating_sub(t_reclaim),

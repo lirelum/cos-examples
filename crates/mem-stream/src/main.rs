@@ -3,13 +3,8 @@
 
 //! Isolated active object exposing `ByteSink`, `ByteSource`, and `MemStreamControl`.
 
-use cos_sdk::{
-    BYTE_SINK_SCHEMA_HASH, BYTE_SOURCE_SCHEMA_HASH, ByteSink, ByteSource, IpcError,
-    dispatch_byte_sink, dispatch_byte_source,
-};
-use mem_stream::{
-    MEM_STREAM_CONTROL_SCHEMA_HASH, MemStreamControl, dispatch_mem_stream_control,
-};
+use cos_sdk::{ByteSink, ByteSource, IpcError};
+use mem_stream::{MEM_STREAM_INTERFACES, MemStreamControl, dispatch_mem_stream};
 
 const CAPACITY: usize = 8 * 1024;
 
@@ -82,10 +77,17 @@ impl MemStreamControl for MemStream {
 }
 
 fn serve_main() -> ! {
-    cos_std::serve_object!(MemStream::new(), {
-        BYTE_SINK_SCHEMA_HASH => dispatch_byte_sink,
-        BYTE_SOURCE_SCHEMA_HASH => dispatch_byte_source,
-        MEM_STREAM_CONTROL_SCHEMA_HASH => dispatch_mem_stream_control,
+    let mut stream = MemStream::new();
+    cos_std::object::serve(MEM_STREAM_INTERFACES, |cx, payload, reply| {
+        dispatch_mem_stream(
+            &mut stream,
+            cx.badge,
+            cx.schema,
+            cx.method_id,
+            payload,
+            cx.recv_cap(),
+            reply,
+        )
     })
 }
 

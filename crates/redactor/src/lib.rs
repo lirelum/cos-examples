@@ -1,29 +1,16 @@
 #![no_std]
 //! Output sponsorship is per invocation. The plugin receives no bank control.
 
+mod generated;
+
 use case_support::{bank, owner, require, spawn_in};
 use cos_sdk::*;
 
-#[cos_interface]
-pub trait Redact {
-    fn mask(&mut self, text: &[u8], funding: CapHandle) -> Result<CapHandle, IpcError>;
-}
-
-impl cos_std::TypedClient for RedactClient {
-    const SCHEMA_HASH: SchemaHash = REDACT_SCHEMA_HASH;
-
-    fn from_raw_cap(cap: CapHandle) -> Self {
-        Self::from_cap(cap)
-    }
-
-    fn raw_cap(&self) -> CapHandle {
-        self.cap()
-    }
-}
+pub use generated::*;
 
 fn verify(output: CapHandle, expected: &[u8]) -> Result<(), IpcError> {
     let mut buf = BufferClient::from_cap(output);
-    require(buf.is_sealed() == Ok(1))?;
+    require(buf.is_sealed() == Ok(true))?;
     require(buf.seal() == Err(IpcError::PermissionDenied))?;
     require(buffer_map(output, true) == Err(IpcError::PermissionDenied))?;
     let (addr, size) = buffer_map(output, false)?;
@@ -40,7 +27,7 @@ fn verify(output: CapHandle, expected: &[u8]) -> Result<(), IpcError> {
 pub fn exercise(root: &mut SpawnFacetClient, code: CapHandle) -> Result<(), IpcError> {
     let mut host = bank(root)?;
     let ctrl = spawn_in(&mut host)?.spawn(code)?;
-    let mut plugin = RedactClient::from_cap(owner(ctrl)?.mint_facet(REDACT_SCHEMA_HASH, 0)?);
+    let mut plugin = open_redactor_redact(&mut owner(ctrl)?, 0)?;
     let mut sponsor = SpaceBankControlClient::from_cap(root.sub_bank(4096, 1)?);
     let funding = sponsor.memory_facet()?;
     // A refused two-page allocation must leave the full one-page allowance.

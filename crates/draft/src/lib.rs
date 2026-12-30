@@ -1,44 +1,14 @@
 #![no_std]
 //! Local draft protocol and init's fork experiment.
 
+mod generated;
+
 use case_support::{bank, owner, require, spawn_in};
 use cos_sdk::*;
 
-pub const CAPACITY: usize = 64;
+pub use generated::*;
 
-#[cos_interface]
-pub trait Edit {
-    fn append(&mut self, bytes: &[u8]) -> Result<(), IpcError>;
-}
-
-#[cos_interface]
-pub trait Review {
-    fn byte_at(&mut self, offset: u32) -> Result<u32, IpcError>;
-}
-
-impl cos_std::TypedClient for EditClient {
-    const SCHEMA_HASH: SchemaHash = EDIT_SCHEMA_HASH;
-
-    fn from_raw_cap(cap: CapHandle) -> Self {
-        Self::from_cap(cap)
-    }
-
-    fn raw_cap(&self) -> CapHandle {
-        self.cap()
-    }
-}
-
-impl cos_std::TypedClient for ReviewClient {
-    const SCHEMA_HASH: SchemaHash = REVIEW_SCHEMA_HASH;
-
-    fn from_raw_cap(cap: CapHandle) -> Self {
-        Self::from_cap(cap)
-    }
-
-    fn raw_cap(&self) -> CapHandle {
-        self.cap()
-    }
-}
+pub const CAPACITY: usize = DRAFT_CAPACITY as usize;
 
 struct Draft {
     editor: EditClient,
@@ -49,8 +19,8 @@ impl Draft {
     fn open(ctrl: CapHandle) -> Result<Self, IpcError> {
         let mut owner = owner(ctrl)?;
         Ok(Self {
-            editor: EditClient::from_cap(owner.mint_facet(EDIT_SCHEMA_HASH, 0)?),
-            reader: ReviewClient::from_cap(owner.mint_facet(REVIEW_SCHEMA_HASH, 0)?),
+            editor: open_draft_edit(&mut owner, 0)?,
+            reader: open_draft_review(&mut owner, 0)?,
         })
     }
 

@@ -25,11 +25,7 @@ pub fn require(condition: bool) -> Result<(), IpcError> {
 
 /// Each schema has a fixed number of roles. Minting the same config twice
 /// grants access to the same role. Only the owner chooses the config.
-pub struct Interface {
-    pub schema: SchemaHash,
-    pub roles: u64,
-    pub grant: bool,
-}
+pub use cos_sdk::InterfaceDesc as Interface;
 
 struct Owner(&'static [Interface]);
 

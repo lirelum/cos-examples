@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use case_support::{Interface, serve};
+use case_support::serve;
 use cos_sdk::*;
 use draft::*;
 
@@ -36,27 +36,17 @@ fn run() {
         bytes: [0; CAPACITY],
         len: 0,
     };
-    serve(
-        &[
-            Interface {
-                schema: EDIT_SCHEMA_HASH,
-                roles: 1,
-                grant: false,
-            },
-            Interface {
-                schema: REVIEW_SCHEMA_HASH,
-                roles: 1,
-                grant: false,
-            },
-        ],
-        |_, req, input, output| {
-            if req.schema_hash() == EDIT_SCHEMA_HASH {
-                dispatch_edit(&mut text, req.method_id, input, req.recv_cap, output)
-            } else {
-                dispatch_review(&mut text, req.method_id, input, req.recv_cap, output)
-            }
-        },
-    );
+    serve(DRAFT_INTERFACES, |_, req, input, output| {
+        dispatch_draft(
+            &mut text,
+            req.badge,
+            req.schema_hash(),
+            req.method_id,
+            input,
+            req.recv_cap,
+            output,
+        )
+    });
 }
 
 cos_sdk::entry!(run);

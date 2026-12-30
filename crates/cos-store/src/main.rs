@@ -9,11 +9,6 @@ use cos_std::Cap;
 use cos_store::store::{BlockStoreIo, CrashSafeStore, RECORD_ENVELOPE_TAG};
 use cos_store::*;
 
-const BADGE_ADMIN: Badge = 2;
-const BADGE_STORE: Badge = 3;
-const BADGE_RECORD_LOAD: Badge = 4;
-const BADGE_RECORD_REPLACE: Badge = 5;
-
 struct VirtioIo {
     blk: BlockDeviceClient,
     capacity: u64,
@@ -51,35 +46,28 @@ struct StoreServer {
 
 impl OwnerFacet for StoreServer {
     fn mint_facet(&mut self, schema: SchemaHash, config: u64) -> Result<CapHandle, IpcError> {
-        if config != 0 {
-            return Err(IpcError::InvalidArg);
+        let mut base = OWNER_FACET_BADGE + 1;
+        for iface in COS_STORE_INTERFACES {
+            if iface.schema == schema {
+                if config >= iface.roles {
+                    return Err(IpcError::InvalidArg);
+                }
+                return mint_facet(self_info().self_endpoint, base + config, iface.grant);
+            }
+            base += iface.roles;
         }
-        let ep = self_info().self_endpoint;
-        if schema == STORE_ADMIN_SCHEMA_HASH {
-            mint_facet(ep, BADGE_ADMIN, true)
-        } else if schema == OBJECT_STORE_SCHEMA_HASH {
-            mint_facet(ep, BADGE_STORE, true)
-        } else if schema == RECORD_LOAD_SCHEMA_HASH {
-            mint_facet(ep, BADGE_RECORD_LOAD, true)
-        } else if schema == RECORD_REPLACE_SCHEMA_HASH {
-            mint_facet(ep, BADGE_RECORD_REPLACE, true)
-        } else {
-            Err(IpcError::InterfaceMismatch)
-        }
+        Err(IpcError::InterfaceMismatch)
     }
 
     fn interface_count(&mut self) -> Result<u32, IpcError> {
-        Ok(4)
+        Ok(COS_STORE_INTERFACES.len() as u32)
     }
 
     fn interface_at(&mut self, index: u32) -> Result<SchemaHash, IpcError> {
-        match index {
-            0 => Ok(STORE_ADMIN_SCHEMA_HASH),
-            1 => Ok(OBJECT_STORE_SCHEMA_HASH),
-            2 => Ok(RECORD_LOAD_SCHEMA_HASH),
-            3 => Ok(RECORD_REPLACE_SCHEMA_HASH),
-            _ => Err(IpcError::InvalidArg),
-        }
+        COS_STORE_INTERFACES
+            .get(index as usize)
+            .map(|i| i.schema)
+            .ok_or(IpcError::InvalidArg)
     }
 }
 
@@ -186,10 +174,13 @@ impl ObjectStore for StoreServer {
         Ok(out_buf.into_raw())
     }
 
-    fn latest_meta(&mut self) -> Result<u128, IpcError> {
+    fn latest_meta(&mut self) -> Result<StoreMeta, IpcError> {
         let store = self.store.as_ref().ok_or(IpcError::NotFound)?;
         let sb = store.latest().ok_or(IpcError::NotFound)?;
-        Ok(pack_vaddr_size(sb.generation, sb.metadata_tag))
+        Ok(StoreMeta {
+            generation: sb.generation,
+            tag: sb.metadata_tag,
+        })
     }
 
     fn delete(&mut self) -> Result<u64, IpcError> {
@@ -238,16 +229,16 @@ fn run() {
             Err(IpcError::from_u32(req.error))
         } else if badge == OWNER_FACET_BADGE && schema == OWNER_FACET_SCHEMA_HASH {
             dispatch_owner_facet(&mut server, req.method_id, payload, req.recv_cap, &mut output)
-        } else if badge == BADGE_ADMIN && schema == STORE_ADMIN_SCHEMA_HASH {
-            dispatch_store_admin(&mut server, req.method_id, payload, req.recv_cap, &mut output)
-        } else if badge == BADGE_STORE && schema == OBJECT_STORE_SCHEMA_HASH {
-            dispatch_object_store(&mut server, req.method_id, payload, req.recv_cap, &mut output)
-        } else if badge == BADGE_RECORD_LOAD && schema == RECORD_LOAD_SCHEMA_HASH {
-            dispatch_record_load(&mut server, req.method_id, payload, req.recv_cap, &mut output)
-        } else if badge == BADGE_RECORD_REPLACE && schema == RECORD_REPLACE_SCHEMA_HASH {
-            dispatch_record_replace(&mut server, req.method_id, payload, req.recv_cap, &mut output)
         } else {
-            Err(IpcError::InterfaceMismatch)
+            dispatch_cos_store(
+                &mut server,
+                badge,
+                schema,
+                req.method_id,
+                payload,
+                req.recv_cap,
+                &mut output,
+            )
         };
 
         if req.recv_cap != CAP_NONE && server.pending_blk != req.recv_cap {
