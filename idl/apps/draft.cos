@@ -1,0 +1,14 @@
+const DRAFT_CAPACITY: u32 = 64;
+
+interface Edit {
+    1: append(data: bytes) -> void;
+}
+
+interface Review {
+    1: byte_at(offset: u32) -> u32;
+}
+
+object Draft {
+    facet edit: Edit;
+    facet review: Review;
+}

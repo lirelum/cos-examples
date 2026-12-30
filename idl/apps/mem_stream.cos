@@ -1,0 +1,14 @@
+use core::stream::{ByteSink, ByteSource};
+
+interface MemStreamControl {
+    1: len() -> u32;
+    2: clear() -> void;
+    3: reset_read() -> void;
+    4: set_max_chunk(max_chunk: u32) -> void;
+}
+
+object MemStream {
+    facet sink: ByteSink;
+    facet source: ByteSource;
+    facet control: MemStreamControl;
+}

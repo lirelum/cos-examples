@@ -1,0 +1,43 @@
+use core::foundation::MemoryFacet;
+
+enum FaultMode : u32 {
+    VmFault = 1,
+    Spin = 2,
+    HoldAndStall = 3,
+}
+
+enum StepState : u32 {
+    Pending = 0,
+    Success = 1,
+    Error = 2,
+}
+
+struct StepResult {
+    state: StepState,
+    value: u32,
+}
+
+interface Jobs {
+    1: submit(data: bytes) -> void;
+    2: collect() -> u32;
+}
+
+interface Operator {
+    1: step() -> u32;
+}
+
+interface FaultInject {
+    1: arm_fault(mode: FaultMode, mem: cap<MemoryFacet>) -> void;
+}
+
+interface StepCaller {
+    1: trigger_step(worker_op: cap<Operator>) -> void;
+    2: poll_result() -> StepResult;
+}
+
+object FairWorker {
+    facet jobs: Jobs[2];
+    facet operator: Operator;
+    facet fault_inject: FaultInject;
+    facet step_caller: StepCaller;
+}

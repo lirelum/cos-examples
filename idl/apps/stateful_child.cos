@@ -1,0 +1,8 @@
+interface Counter {
+    1: increment(delta: u64) -> u64;
+    2: get() -> u64;
+}
+
+object StatefulChild {
+    facet counter: Counter;
+}

@@ -1,0 +1,9 @@
+use core::foundation::{MemoryFacet, Buffer};
+
+interface Redact {
+    1: mask(text: bytes, funding: cap<MemoryFacet>) -> cap<Buffer>;
+}
+
+object Redactor {
+    facet redact: Redact;
+}

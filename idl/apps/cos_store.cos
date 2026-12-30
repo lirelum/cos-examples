@@ -1,0 +1,28 @@
+use core::foundation::{Buffer, MemoryFacet};
+use core::persist::{RecordLoad, RecordReplace};
+use drivers::block::BlockDevice;
+
+struct StoreMeta {
+    generation: u64,
+    tag: u64,
+}
+
+interface StoreAdmin {
+    1: set_device(device: cap<BlockDevice>) -> void;
+    2: attach_io_mem(mem: cap<MemoryFacet>) -> void;
+}
+
+interface ObjectStore {
+    1: save(tag: u64, buf: cap<Buffer>) -> u64;
+    2: load(dest_mem: cap<MemoryFacet>) -> cap<Buffer>;
+    3: latest_meta() -> StoreMeta;
+    4: delete() -> u64;
+    5: reclaim() -> void;
+}
+
+object CosStore {
+    facet admin: StoreAdmin;
+    facet store: ObjectStore;
+    facet record_load: RecordLoad;
+    facet record_replace: RecordReplace;
+}

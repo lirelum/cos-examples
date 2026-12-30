@@ -1,0 +1,26 @@
+use core::foundation::{Buffer, Code, ObjectControl, SpawnFacet, MemoryFacet};
+use core::stream::ByteSink;
+
+interface StatefulNode {
+    1: init_state(seed: u64) -> void;
+    2: set_child_code(code: cap<Code>) -> void;
+    3: spawn_owned_child(bank_spawn: cap<SpawnFacet>) -> void;
+    4: set_external_sink(sink: cap<ByteSink>) -> void;
+    5: verify_state() -> u64;
+    6: increment_child(delta: u64) -> u64;
+    7: try_external_sink() -> u32;
+    8: verify_buffer(try_write: bool, buf: cap<Buffer>) -> u64;
+}
+
+interface CheckpointProbe {
+    1: begin_write(buf: cap<Buffer>) -> void;
+    2: finish_write() -> void;
+    3: set_self_ctrl(control: cap<ObjectControl>) -> void;
+    4: nested_checkpoint(mem: cap<MemoryFacet>) -> void;
+    5: try_recv_cap(target: cap) -> void;
+}
+
+object StatefulParent {
+    facet node: StatefulNode;
+    facet probe: CheckpointProbe;
+}
