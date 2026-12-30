@@ -1,0 +1,41 @@
+[package]
+name = "passive-formats"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "passive-binary"
+path = "src/bin/passive-binary.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "passive-text"
+path = "src/bin/passive-text.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "passive-bmp"
+path = "src/bin/passive-bmp.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "passive-png"
+path = "src/bin/passive-png.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "passive-faulty"
+path = "src/bin/passive-faulty.rs"
+test = false
+bench = false
+
+[dependencies]
+cos-sdk = { path = "../cos-sdk" }
+cos-std = { path = "../cos-std" }
