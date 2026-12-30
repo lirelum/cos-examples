@@ -1,0 +1,14 @@
+[package]
+name = "draft"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "draft"
+test = false
+bench = false
+
+[dependencies]
+cos-sdk = { path = "../cos-sdk" }
+cos-abi = { path = "../cos-abi" }
+case-support = { path = "../case-support" }
