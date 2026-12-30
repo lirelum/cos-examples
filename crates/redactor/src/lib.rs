@@ -9,6 +9,18 @@ pub trait Redact {
     fn mask(&mut self, text: &[u8], funding: CapHandle) -> Result<CapHandle, IpcError>;
 }
 
+impl cos_std::TypedClient for RedactClient {
+    const SCHEMA_HASH: SchemaHash = REDACT_SCHEMA_HASH;
+
+    fn from_raw_cap(cap: CapHandle) -> Self {
+        Self::from_cap(cap)
+    }
+
+    fn raw_cap(&self) -> CapHandle {
+        self.cap()
+    }
+}
+
 fn verify(output: CapHandle, expected: &[u8]) -> Result<(), IpcError> {
     let mut buf = BufferClient::from_cap(output);
     require(buf.is_sealed() == Ok(1))?;

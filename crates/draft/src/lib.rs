@@ -16,6 +16,30 @@ pub trait Review {
     fn byte_at(&mut self, offset: u32) -> Result<u32, IpcError>;
 }
 
+impl cos_std::TypedClient for EditClient {
+    const SCHEMA_HASH: SchemaHash = EDIT_SCHEMA_HASH;
+
+    fn from_raw_cap(cap: CapHandle) -> Self {
+        Self::from_cap(cap)
+    }
+
+    fn raw_cap(&self) -> CapHandle {
+        self.cap()
+    }
+}
+
+impl cos_std::TypedClient for ReviewClient {
+    const SCHEMA_HASH: SchemaHash = REVIEW_SCHEMA_HASH;
+
+    fn from_raw_cap(cap: CapHandle) -> Self {
+        Self::from_cap(cap)
+    }
+
+    fn raw_cap(&self) -> CapHandle {
+        self.cap()
+    }
+}
+
 struct Draft {
     editor: EditClient,
     reader: ReviewClient,
