@@ -12,4 +12,3 @@ bench = false
 cos-abi = { path = "../cos-abi" }
 cos-sdk = { path = "../cos-sdk" }
 cos-std = { path = "../cos-std" }
-case-support = { path = "../case-support" }
