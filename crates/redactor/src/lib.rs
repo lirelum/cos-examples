@@ -28,6 +28,9 @@ pub fn exercise(root: &mut SpawnFacetClient, code: CapHandle) -> Result<(), IpcE
     let mut plugin = RedactClient::from_cap(owner(ctrl)?.mint_facet(REDACT_SCHEMA_HASH, 0)?);
     let mut sponsor = SpaceBankControlClient::from_cap(root.sub_bank(4096, 1)?);
     let funding = sponsor.memory_facet()?;
+    // A refused two-page allocation must leave the full one-page allowance.
+    require(MemoryFacetClient::from_cap(funding).alloc_buffer(4097) == Err(IpcError::OutOfMemory))?;
+    require(sponsor.used_bytes()? == 0 && sponsor.used_objects()? == 0)?;
     let output = plugin.mask(b"Room 407", funding)?;
     verify(output, b"Room ***")?;
     require(sponsor.used_bytes()? == 4096 && sponsor.used_objects()? == 1)?;
