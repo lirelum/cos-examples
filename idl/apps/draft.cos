@@ -8,7 +8,17 @@ interface Review {
     1: byte_at(offset: u32) -> u32;
 }
 
+interface FpProbe {
+    1: fp_bits() -> u64;
+}
+
 object Draft {
     facet edit: Edit;
     facet review: Review;
+}
+
+object CDraft {
+    facet edit: Edit;
+    facet review: Review;
+    facet fp: FpProbe;
 }

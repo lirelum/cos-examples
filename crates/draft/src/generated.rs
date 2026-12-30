@@ -166,6 +166,86 @@ pub fn dispatch_review(
         _ => Err(::cos_sdk::IpcError::UnknownMethod),
     }
 }
+pub trait FpProbe {
+    fn fp_bits(&mut self) -> Result<u64, ::cos_sdk::IpcError>;
+}
+pub const FP_PROBE_SCHEMA_HASH: ::cos_sdk::SchemaHash = ::cos_sdk::SchemaHash(
+    0x542574246bbb8b8af29f6ea23b3f361e,
+);
+pub const FP_PROBE_METHOD_FP_BITS: ::cos_sdk::MethodId = 1u32;
+pub struct FpProbeClient<T: ::cos_sdk::Transport = ::cos_sdk::ShimTransport> {
+    cap: ::cos_sdk::CapHandle,
+    transport: T,
+}
+impl FpProbeClient {
+    pub const SCHEMA_HASH: ::cos_sdk::SchemaHash = FP_PROBE_SCHEMA_HASH;
+    pub const fn from_cap(cap: ::cos_sdk::CapHandle) -> Self {
+        Self::with_transport(cap, ::cos_sdk::ShimTransport)
+    }
+}
+impl ::cos_sdk::TypedClient for FpProbeClient {
+    const SCHEMA_HASH: ::cos_sdk::SchemaHash = FP_PROBE_SCHEMA_HASH;
+    fn from_raw_cap(cap: ::cos_sdk::CapHandle) -> Self {
+        Self::from_cap(cap)
+    }
+    fn raw_cap(&self) -> ::cos_sdk::CapHandle {
+        self.cap
+    }
+}
+impl<T: ::cos_sdk::Transport> FpProbeClient<T> {
+    pub const fn with_transport(cap: ::cos_sdk::CapHandle, transport: T) -> Self {
+        Self { cap, transport }
+    }
+    pub const fn cap(&self) -> ::cos_sdk::CapHandle {
+        self.cap
+    }
+    pub const fn transport(&self) -> &T {
+        &self.transport
+    }
+    pub fn fp_bits(&mut self) -> Result<u64, ::cos_sdk::IpcError> {
+        ::cos_sdk::idl::call(
+            &mut self.transport,
+            self.cap,
+            FP_PROBE_SCHEMA_HASH,
+            FP_PROBE_METHOD_FP_BITS,
+            ::cos_sdk::CAP_NONE,
+            |__w| { Ok(()) },
+            |__r, __cap| {
+                if __cap != ::cos_sdk::CAP_NONE {
+                    return Err(::cos_sdk::IpcError::InvalidArg);
+                }
+                __r.read_u64()
+            },
+        )
+    }
+}
+pub fn dispatch_fp_probe(
+    __server: &mut impl FpProbe,
+    __method: ::cos_sdk::MethodId,
+    __request: &[u8],
+    __recv_cap: ::cos_sdk::CapHandle,
+    __reply: &mut [u8],
+) -> Result<(usize, ::cos_sdk::CapHandle), ::cos_sdk::IpcError> {
+    if __request.len() > ::cos_sdk::MAX_INLINE_PAYLOAD {
+        return Err(::cos_sdk::IpcError::InvalidArg);
+    }
+    let __r = &mut ::cos_sdk::WireReader::new(__request);
+    match __method {
+        FP_PROBE_METHOD_FP_BITS => {
+            if __recv_cap != ::cos_sdk::CAP_NONE {
+                return Err(::cos_sdk::IpcError::InvalidArg);
+            }
+            if __r.remaining() != 0 {
+                return Err(::cos_sdk::IpcError::InvalidArg);
+            }
+            let __value = __server.fp_bits()?;
+            let __w = &mut ::cos_sdk::WireWriter::new(__reply);
+            __w.write_u64(__value)?;
+            Ok((__w.len(), ::cos_sdk::CAP_NONE))
+        }
+        _ => Err(::cos_sdk::IpcError::UnknownMethod),
+    }
+}
 pub const DRAFT_INTERFACES: &[::cos_sdk::InterfaceDesc] = &[
     ::cos_sdk::InterfaceDesc {
         schema: EDIT_SCHEMA_HASH,
@@ -213,6 +293,75 @@ pub fn dispatch_draft<S: Edit + Review>(
         }
         DRAFT_REVIEW_BADGE..4u64 if schema == REVIEW_SCHEMA_HASH => {
             dispatch_review(server, method, request, recv_cap, reply)
+        }
+        _ => Err(::cos_sdk::IpcError::InterfaceMismatch),
+    }
+}
+pub const CDRAFT_INTERFACES: &[::cos_sdk::InterfaceDesc] = &[
+    ::cos_sdk::InterfaceDesc {
+        schema: EDIT_SCHEMA_HASH,
+        roles: 1u64,
+        grant: false,
+    },
+    ::cos_sdk::InterfaceDesc {
+        schema: REVIEW_SCHEMA_HASH,
+        roles: 1u64,
+        grant: false,
+    },
+    ::cos_sdk::InterfaceDesc {
+        schema: FP_PROBE_SCHEMA_HASH,
+        roles: 1u64,
+        grant: false,
+    },
+];
+pub const CDRAFT_EDIT_BADGE: ::cos_sdk::Badge = 2u64;
+pub fn open_cdraft_edit(
+    owner: &mut ::cos_sdk::OwnerFacetClient<impl ::cos_sdk::Transport>,
+    role: u64,
+) -> Result<EditClient, ::cos_sdk::IpcError> {
+    if role >= 1u64 {
+        return Err(::cos_sdk::IpcError::InvalidArg);
+    }
+    owner.mint_facet(EDIT_SCHEMA_HASH, role).map(EditClient::from_cap)
+}
+pub const CDRAFT_REVIEW_BADGE: ::cos_sdk::Badge = 3u64;
+pub fn open_cdraft_review(
+    owner: &mut ::cos_sdk::OwnerFacetClient<impl ::cos_sdk::Transport>,
+    role: u64,
+) -> Result<ReviewClient, ::cos_sdk::IpcError> {
+    if role >= 1u64 {
+        return Err(::cos_sdk::IpcError::InvalidArg);
+    }
+    owner.mint_facet(REVIEW_SCHEMA_HASH, role).map(ReviewClient::from_cap)
+}
+pub const CDRAFT_FP_BADGE: ::cos_sdk::Badge = 4u64;
+pub fn open_cdraft_fp(
+    owner: &mut ::cos_sdk::OwnerFacetClient<impl ::cos_sdk::Transport>,
+    role: u64,
+) -> Result<FpProbeClient, ::cos_sdk::IpcError> {
+    if role >= 1u64 {
+        return Err(::cos_sdk::IpcError::InvalidArg);
+    }
+    owner.mint_facet(FP_PROBE_SCHEMA_HASH, role).map(FpProbeClient::from_cap)
+}
+pub fn dispatch_cdraft<S: Edit + Review + FpProbe>(
+    server: &mut S,
+    badge: ::cos_sdk::Badge,
+    schema: ::cos_sdk::SchemaHash,
+    method: ::cos_sdk::MethodId,
+    request: &[u8],
+    recv_cap: ::cos_sdk::CapHandle,
+    reply: &mut [u8],
+) -> Result<(usize, ::cos_sdk::CapHandle), ::cos_sdk::IpcError> {
+    match badge {
+        CDRAFT_EDIT_BADGE..3u64 if schema == EDIT_SCHEMA_HASH => {
+            dispatch_edit(server, method, request, recv_cap, reply)
+        }
+        CDRAFT_REVIEW_BADGE..4u64 if schema == REVIEW_SCHEMA_HASH => {
+            dispatch_review(server, method, request, recv_cap, reply)
+        }
+        CDRAFT_FP_BADGE..5u64 if schema == FP_PROBE_SCHEMA_HASH => {
+            dispatch_fp_probe(server, method, request, recv_cap, reply)
         }
         _ => Err(::cos_sdk::IpcError::InterfaceMismatch),
     }

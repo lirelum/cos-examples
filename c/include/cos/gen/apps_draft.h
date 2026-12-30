@@ -89,12 +89,64 @@ static inline cos_ipc_error_t cos_review_dispatch(const void *table, cos_server_
     }
 }
 
+#define COS_FP_PROBE_SCHEMA_LO UINT64_C(0xf29f6ea23b3f361e)
+#define COS_FP_PROBE_SCHEMA_HI UINT64_C(0x542574246bbb8b8a)
+#define COS_FP_PROBE_SCHEMA ((cos_schema_hash_t){COS_FP_PROBE_SCHEMA_LO, COS_FP_PROBE_SCHEMA_HI})
+#define COS_FP_PROBE_METHOD_FP_BITS UINT32_C(1)
+
+static inline cos_ipc_error_t cos_fp_probe_fp_bits(cos_cap_t target, uint64_t *out) {
+    if (!out) return COS_INVALID_ARG;
+    cos_wire_writer_t w = {0};
+    uint8_t reply[COS_MAX_INLINE_PAYLOAD];
+    cos_wire_reader_t r;
+    COS_TRY(cos_invoke(target, COS_FP_PROBE_SCHEMA, COS_FP_PROBE_METHOD_FP_BITS,
+                       &w, COS_CAP_NONE, reply, &r, NULL));
+    uint64_t value;
+    COS_TRY(cos_read_u64(&r, &value));
+    if (r.remaining) return COS_INVALID_ARG;
+    *out = value;
+    return COS_OK;
+}
+
+typedef struct {
+    cos_ipc_error_t (*fp_bits)(cos_server_call_t *call, uint64_t *out);
+} cos_fp_probe_ops_t;
+
+static inline cos_ipc_error_t cos_fp_probe_dispatch(const void *table, cos_server_call_t *call) {
+    const cos_fp_probe_ops_t *ops = table;
+    if (!ops) return COS_UNKNOWN_METHOD;
+    if (call->request.remaining > COS_MAX_INLINE_PAYLOAD) return COS_INVALID_ARG;
+    switch (call->method) {
+    case COS_FP_PROBE_METHOD_FP_BITS: {
+        if (call->recv_cap) return COS_INVALID_ARG;
+        if (call->request.remaining) return COS_INVALID_ARG;
+        if (!ops->fp_bits) return COS_UNKNOWN_METHOD;
+        uint64_t value = {0};
+        COS_TRY(ops->fp_bits(call, &value));
+        return cos_write_u64(&call->reply, value);
+    }
+    default: return COS_UNKNOWN_METHOD;
+    }
+}
+
 static inline _Noreturn void cos_draft_serve(void *state,
     const cos_edit_ops_t *ops_edit,
     const cos_review_ops_t *ops_review) {
     const cos_facet_t facets[] = {
         {COS_EDIT_SCHEMA, UINT64_C(2), UINT32_C(1), false, ops_edit, cos_edit_dispatch},
         {COS_REVIEW_SCHEMA, UINT64_C(3), UINT32_C(1), false, ops_review, cos_review_dispatch},
+    };
+    cos_object_serve(state, facets, sizeof facets / sizeof facets[0]);
+}
+
+static inline _Noreturn void cos_cdraft_serve(void *state,
+    const cos_edit_ops_t *ops_edit,
+    const cos_review_ops_t *ops_review,
+    const cos_fp_probe_ops_t *ops_fp) {
+    const cos_facet_t facets[] = {
+        {COS_EDIT_SCHEMA, UINT64_C(2), UINT32_C(1), false, ops_edit, cos_edit_dispatch},
+        {COS_REVIEW_SCHEMA, UINT64_C(3), UINT32_C(1), false, ops_review, cos_review_dispatch},
+        {COS_FP_PROBE_SCHEMA, UINT64_C(4), UINT32_C(1), false, ops_fp, cos_fp_probe_dispatch},
     };
     cos_object_serve(state, facets, sizeof facets / sizeof facets[0]);
 }
