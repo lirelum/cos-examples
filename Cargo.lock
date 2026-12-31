@@ -12,10 +12,12 @@ dependencies = [
 [[package]]
 name = "cos-abi"
 version = "0.1.0"
+source = "git+https://github.com/lirelum/cos-sdk.git?rev=b67b28177e2df7b62e293da6c0c786f06f071671#b67b28177e2df7b62e293da6c0c786f06f071671"
 
 [[package]]
 name = "cos-macros"
 version = "0.1.0"
+source = "git+https://github.com/lirelum/cos-sdk.git?rev=b67b28177e2df7b62e293da6c0c786f06f071671#b67b28177e2df7b62e293da6c0c786f06f071671"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -25,6 +27,7 @@ dependencies = [
 [[package]]
 name = "cos-sdk"
 version = "0.1.0"
+source = "git+https://github.com/lirelum/cos-sdk.git?rev=b67b28177e2df7b62e293da6c0c786f06f071671#b67b28177e2df7b62e293da6c0c786f06f071671"
 dependencies = [
  "cos-abi",
 ]
@@ -32,6 +35,7 @@ dependencies = [
 [[package]]
 name = "cos-std"
 version = "0.1.0"
+source = "git+https://github.com/lirelum/cos-sdk.git?rev=b67b28177e2df7b62e293da6c0c786f06f071671#b67b28177e2df7b62e293da6c0c786f06f071671"
 dependencies = [
  "cos-macros",
  "cos-sdk",
