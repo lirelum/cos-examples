@@ -1,8 +1,8 @@
 # cos-examples
 
 Sample programs and services for Capability OS, written against
-[`cos-sdk`](../cos-sdk/README.md). The `capability-os` integration suite runs all
-of them.
+[`cos-sdk`](https://github.com/lirelum/cos-sdk/blob/main/README.md). The [system tests](https://github.com/lirelum/cos-system/blob/main/README.md#choose-a-test)
+run the examples in QEMU.
 
 | Program | Shows |
 | --- | --- |
@@ -19,13 +19,15 @@ helpers that `draft`, `redactor` and `fair-worker` share.
 
 ## Build
 
-Keep `cos-sdk` and `cos-idl` checked out beside this repository.
+Install Git, rustup, GNU Make and `aarch64-linux-gnu-gcc`. The
+[Makefile](Makefile) fetches the pinned SDK and Rust IDL compiler into
+`deps/` as needed. Plain `make` runs setup only.
 
 ```sh
-make            # every program, as build/<name>.elf
+make all        # every program, as build/<name>.elf
 make test       # binding drift, host tests, then every program
 make codegen    # regenerate bindings after editing idl/
 ```
 
-To start your own program, use the templates in `cos-sdk` instead of copying one
-of these.
+Run `just test-c-interop` in `cos-system` to check Rust and C11 together.
+To start your own program, use the [SDK templates](https://github.com/lirelum/cos-sdk/blob/main/README.md#write-a-program).
