@@ -2,4 +2,5 @@ APP_NAME := c-filter
 APP_SRCS := main.c
 APP_INCLUDES := ../../include
 BUILD_DIR ?= $(CURDIR)/../../../build
-include ../../../../cos-sdk/c/cos-app.mk
+COS_SDK   ?= $(CURDIR)/../../../deps/cos-sdk
+include $(COS_SDK)/c/cos-app.mk
